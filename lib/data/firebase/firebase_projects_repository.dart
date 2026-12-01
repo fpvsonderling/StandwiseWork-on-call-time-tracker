@@ -114,6 +114,14 @@ class FirebaseProjectsRepository implements ProjectsRepository {
   }
 
   @override
+  Future<void> setMemberRate(
+    String orgId,
+    String uid,
+    ProjectRate rate,
+    RateReview review,
+  ) => saveRate(orgId, uid, rate, selfApproval: review);
+
+  @override
   Future<void> reviewRate(
     String orgId,
     String uid,

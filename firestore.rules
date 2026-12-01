@@ -181,13 +181,14 @@ service cloud.firestore {
 
         // Each member sets their own Work/Standby rate per project; admins
         // can read them for team reports. Every change by the member waits
-        // for approval (status 'pending'); an admin's own rate may be saved
-        // approved, signed by themselves. Admins approve or reject a rate
-        // without changing it.
+        // for approval (status 'pending'). An admin may set any member's
+        // rate (their own included); it is saved approved, signed by the
+        // admin (D-055). Admins approve or reject a rate without changing it.
         match /rates/{projectId} {
           allow read: if (isSelf(uid) && isMember(orgId)) || isAdmin(orgId);
-          allow create, update: if isSelf(uid)
+          allow create, update: if (isSelf(uid) || isAdmin(orgId))
             && canWrite(orgId)
+            && exists(memberPath(orgId, uid))
             && incoming().keys().hasOnly(['workRateMinor', 'standbyRateMinor',
                  'status', 'updatedAt'].concat(reviewKeys()))
             && incoming().keys().hasAll(['workRateMinor', 'standbyRateMinor',
@@ -197,6 +198,7 @@ service cloud.firestore {
             // App versions before approvals write no status: pending.
             && (
               (incoming().get('status', 'pending') == 'pending'
+                && isSelf(uid)
                 && !incoming().keys().hasAny(reviewKeys()))
               || (incoming().status == 'approved'
                 && isAdmin(orgId)

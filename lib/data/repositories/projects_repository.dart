@@ -30,6 +30,15 @@ abstract interface class ProjectsRepository {
     RateReview? selfApproval,
   });
 
+  /// An admin sets member [uid]'s [rate]; it is saved approved, signed
+  /// with [review] (D-055).
+  Future<void> setMemberRate(
+    String orgId,
+    String uid,
+    ProjectRate rate,
+    RateReview review,
+  );
+
   /// An admin approves or rejects member [uid]'s [rate] as they saw it; the
   /// write fails if the member changed it in the meantime (rules).
   Future<void> reviewRate(

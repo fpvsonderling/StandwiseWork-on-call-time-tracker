@@ -652,6 +652,44 @@ describe('rate approval', () => {
     await assertFails(updateDoc(rateDoc(db('carol'), 'carol'), review('carol', 'approved')));
   });
 
+  it('lets admins set a member’s rate, saved approved and signed (D-055)', async () => {
+    // Changing the values of an existing rate.
+    await assertSucceeds(
+      setDoc(rateDoc(db('bob'), 'carol'), rate({ workRateMinor: 5500, ...review('bob', 'approved') })),
+    );
+    // A rate the member never set.
+    await assertSucceeds(
+      setDoc(
+        doc(db('alice'), 'orgs', ORG_A, 'members', 'carol', 'rates', 'p2'),
+        rate(review('alice', 'approved')),
+      ),
+    );
+    // Only approved and signed by the admin themselves.
+    await assertFails(setDoc(rateDoc(db('bob'), 'carol'), rate({ status: 'pending' })));
+    await assertFails(setDoc(rateDoc(db('bob'), 'carol'), rate()));
+    await assertFails(
+      setDoc(rateDoc(db('bob'), 'carol'), rate(review('alice', 'approved'))),
+    );
+    await assertFails(
+      setDoc(rateDoc(db('bob'), 'carol'), rate(review('bob', 'approved', { reviewedByName: 'X' }))),
+    );
+    await assertFails(
+      setDoc(rateDoc(db('bob'), 'carol'), rate({ workRateMinor: -5, ...review('bob', 'approved') })),
+    );
+    // Not for people outside the organization, nor by employees.
+    await assertFails(
+      setDoc(
+        doc(db('bob'), 'orgs', ORG_A, 'members', 'nobody', 'rates', 'p1'),
+        rate(review('bob', 'approved')),
+      ),
+    );
+    await assertFails(
+      setDoc(rateDoc(db('carol'), 'bob'), rate({ status: 'pending' })),
+    );
+    // Admins still cannot delete a member's rate.
+    await assertFails(deleteDoc(rateDoc(db('bob'), 'carol')));
+  });
+
   it('goes back to pending when the member changes the rate', async () => {
     await assertSucceeds(updateDoc(rateDoc(db('bob'), 'carol'), review('bob', 'approved')));
     await assertSucceeds(
