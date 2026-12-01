@@ -487,6 +487,23 @@ class FakeProjectsRepository implements ProjectsRepository {
   }
 
   @override
+  Future<void> setMemberRate(
+    String orgId,
+    String uid,
+    ProjectRate rate,
+    RateReview review,
+  ) async {
+    (memberRates[uid] ??= {})[rate.projectId] = ProjectRate(
+      projectId: rate.projectId,
+      workRateMinor: rate.workRateMinor,
+      standbyRateMinor: rate.standbyRateMinor,
+      status: RateStatus.approved,
+      review: review,
+    );
+    _changes.add(null);
+  }
+
+  @override
   Future<void> reviewRate(
     String orgId,
     String uid,

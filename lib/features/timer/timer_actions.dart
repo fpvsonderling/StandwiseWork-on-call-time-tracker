@@ -254,6 +254,20 @@ class TimerActions {
         );
   }
 
+  /// An admin sets member [uid]'s [rate]; it counts as approved by them
+  /// (D-055) and unapproved entries follow it (D-054).
+  Future<void> setMemberRate(String uid, ProjectRate rate) {
+    final ctx = _adminCtx;
+    return _ref
+        .read(projectsRepositoryProvider)
+        .setMemberRate(
+          ctx.orgId,
+          uid,
+          rate,
+          RateReview(byUid: ctx.uid, byName: _adminName(ctx)),
+        );
+  }
+
   /// An admin approves or rejects member [uid]'s [rate] (with an optional
   /// [comment] the member sees).
   Future<void> reviewRate(

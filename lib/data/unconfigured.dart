@@ -225,6 +225,14 @@ class UnconfiguredProjectsRepository implements ProjectsRepository {
   }) => _fail();
 
   @override
+  Future<void> setMemberRate(
+    String orgId,
+    String uid,
+    ProjectRate rate,
+    RateReview review,
+  ) => _fail();
+
+  @override
   Future<void> reviewRate(
     String orgId,
     String uid,

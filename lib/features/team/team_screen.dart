@@ -7,6 +7,7 @@ import '../../app/work_state.dart';
 import '../../data/providers.dart';
 import '../../domain/date_ranges.dart';
 import '../../domain/durations.dart';
+import '../../domain/money.dart';
 import '../../domain/models.dart';
 import '../../domain/projects.dart';
 import '../../domain/reports.dart';
@@ -97,6 +98,19 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
       for (final uid in people)
         uid: ref.watch(memberRatesProvider((ctx.orgId, uid))).value ?? const {},
     };
+
+    // An admin sets a member's rate for a project (D-055).
+    Future<void> editRate(String uid, String projectKey) => editMemberRate(
+      context,
+      ref,
+      uid: uid,
+      name: nameOf(uid),
+      projectName: projectNameOf(
+        projectKey == noProjectKey ? null : projectKey,
+      ),
+      current: rates[uid]?[projectKey] ?? ProjectRate(projectId: projectKey),
+      currency: ctx.currency,
+    );
 
     Future<void> export({required bool summary}) async {
       setState(() => _exporting = true);
@@ -236,6 +250,7 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
                 projectName: projectNameOf,
                 currency: ctx.currency,
                 writable: ctx.writable,
+                onEdit: (item) => editRate(item.uid, item.rate.projectId),
               ),
             ),
           ],
@@ -252,6 +267,9 @@ class _TeamScreenState extends ConsumerState<TeamScreen> {
               projectName: projectNameOf,
               selected: _person,
               currency: ctx.currency,
+              onEditRate: ctx.writable
+                  ? (r) => editRate(r.uid, r.projectId ?? noProjectKey)
+                  : null,
               onSelect: (uid) =>
                   setState(() => _person = _person == uid ? null : uid),
             ),
@@ -356,6 +374,7 @@ class _PeopleTable extends StatelessWidget {
     required this.selected,
     required this.currency,
     required this.onSelect,
+    this.onEditRate,
   });
 
   final List<TeamRow> rows;
@@ -365,6 +384,9 @@ class _PeopleTable extends StatelessWidget {
   final String? selected;
   final String currency;
   final ValueChanged<String> onSelect;
+
+  /// Admins: edit the rate of a row with hours; `null` when read-only.
+  final ValueChanged<TeamRow>? onEditRate;
 
   @override
   Widget build(BuildContext context) {
@@ -401,6 +423,16 @@ class _PeopleTable extends StatelessWidget {
           );
     bool approvedOf(TeamRow r) =>
         !r.hasHours || rateApproved(rates[r.uid] ?? const {}, r.projectId);
+    // Rate cells of rows with hours open the rate editor (admins).
+    DataCell rateCell(TeamRow r, String text) {
+      final edit = r.hasHours ? onEditRate : null;
+      return DataCell(
+        marked(text, num, approvedOf(r)),
+        showEditIcon: edit != null,
+        onTap: edit == null ? null : () => edit(r),
+      );
+    }
+
     List<DataCell> figures(Totals t, TextStyle style) => [
       DataCell(Text(formatHoursMinutes(t.workMin), style: style)),
       DataCell(Text(formatHoursMinutes(t.standbyMin), style: style)),
@@ -432,20 +464,8 @@ class _PeopleTable extends StatelessWidget {
                 DataCell(Text(nameOf(r.uid))),
                 DataCell(Text(r.hasHours ? projectName(r.projectId) : '—')),
                 ...figures(r.totals, num),
-                DataCell(
-                  marked(
-                    rateText(rateOf(r)?.workRateMinor),
-                    num,
-                    approvedOf(r),
-                  ),
-                ),
-                DataCell(
-                  marked(
-                    rateText(rateOf(r)?.standbyRateMinor),
-                    num,
-                    approvedOf(r),
-                  ),
-                ),
+                rateCell(r, rateText(rateOf(r)?.workRateMinor)),
+                rateCell(r, rateText(rateOf(r)?.standbyRateMinor)),
                 DataCell(
                   marked(
                     money(context, r.totals.amountMinor, currency),
@@ -718,6 +738,7 @@ class _RatesToReview extends ConsumerWidget {
     required this.projectName,
     required this.currency,
     required this.writable,
+    required this.onEdit,
   });
 
   final List<RateToReview> items;
@@ -725,6 +746,7 @@ class _RatesToReview extends ConsumerWidget {
   final String Function(String?) projectName;
   final String currency;
   final bool writable;
+  final ValueChanged<RateToReview> onEdit;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -789,6 +811,11 @@ class _RatesToReview extends ConsumerWidget {
                     child: Wrap(
                       spacing: 8,
                       children: [
+                        TextButton.icon(
+                          onPressed: () => onEdit(item),
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          label: Text(l10n.edit),
+                        ),
                         OutlinedButton(
                           onPressed: () => review(item, approved: false),
                           child: Text(l10n.rateReject),
@@ -869,4 +896,137 @@ Future<bool> _confirmApprove(
     ),
   );
   return ok ?? false;
+}
+
+/// An admin sets member [uid]'s rate for one project; saved approved
+/// (D-055). Unapproved entries of that project follow it (D-054).
+Future<void> editMemberRate(
+  BuildContext context,
+  WidgetRef ref, {
+  required String uid,
+  required String name,
+  required String projectName,
+  required ProjectRate current,
+  required String currency,
+}) async {
+  final result = await showDialog<ProjectRate>(
+    context: context,
+    builder: (_) => _RateDialog(
+      name: name,
+      projectName: projectName,
+      current: current,
+      currency: currency,
+    ),
+  );
+  if (result == null) return;
+  try {
+    await ref.read(timerActionsProvider).setMemberRate(uid, result);
+  } catch (e) {
+    if (context.mounted) showError(context, context.l10n.error(e));
+  }
+}
+
+class _RateDialog extends StatefulWidget {
+  const _RateDialog({
+    required this.name,
+    required this.projectName,
+    required this.current,
+    required this.currency,
+  });
+
+  final String name;
+  final String projectName;
+  final ProjectRate current;
+  final String currency;
+
+  @override
+  State<_RateDialog> createState() => _RateDialogState();
+}
+
+class _RateDialogState extends State<_RateDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _work = TextEditingController(
+    text: formatMinorPlain(widget.current.workRateMinor),
+  );
+  late final _standby = TextEditingController(
+    text: formatMinorPlain(widget.current.standbyRateMinor),
+  );
+
+  @override
+  void dispose() {
+    _work.dispose();
+    _standby.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!_form.currentState!.validate()) return;
+    Navigator.pop(
+      context,
+      ProjectRate(
+        projectId: widget.current.projectId,
+        workRateMinor: parseRateMinor(_work.text)!,
+        standbyRateMinor: parseRateMinor(_standby.text)!,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    Widget field(TextEditingController c, String label, {bool last = false}) =>
+        TextFormField(
+          controller: c,
+          autofocus: !last,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: last ? TextInputAction.done : TextInputAction.next,
+          onFieldSubmitted: last ? (_) => _submit() : null,
+          // The iPhone number pad has no Done key.
+          onTapOutside: (_) => FocusScope.of(context).unfocus(),
+          style: const TextStyle(fontFeatures: tabularFigures),
+          validator: (v) =>
+              parseRateMinor(v ?? '') == null ? l10n.rateInvalid : null,
+          decoration: InputDecoration(
+            labelText: label,
+            suffixText: l10n.perHour(widget.currency),
+            errorMaxLines: 2,
+          ),
+        );
+    return AlertDialog(
+      title: Text(l10n.rateEditTitle(widget.name)),
+      scrollable: true,
+      content: SizedBox(
+        width: 400,
+        child: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.projectName,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 12),
+              field(_work, l10n.workRate),
+              const SizedBox(height: 12),
+              field(_standby, l10n.standbyRate, last: true),
+              const SizedBox(height: 12),
+              Text(
+                l10n.rateEditHelp(widget.name),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(onPressed: _submit, child: Text(l10n.rateSaveApprove)),
+      ],
+    );
+  }
 }

@@ -124,6 +124,110 @@ void main() {
     expect(projects.rates['p1']?.review?.byName, 'Anna Kowalska');
   });
 
+  testWidgets('admins edit a member’s rate, also on a phone (D-055)', (
+    tester,
+  ) async {
+    final bob = membershipOf(
+      'o1',
+      uid: 'u2',
+      role: OrgRole.employee,
+      firstName: 'Bob',
+      lastName: 'Nowak',
+      email: 'bob@example.com',
+    );
+    final entries = FakeEntriesRepository(
+      entries: [entry('b1', uid: 'u2', description: 'Handover')],
+      summaries: [
+        MonthSummary(
+          uid: 'u2',
+          monthKey: '${day.year}-${day.month.toString().padLeft(2, '0')}',
+          days: {
+            day.day: {
+              'p1': const SummaryBucket(
+                workMin: 120,
+                amountMinor: 12000,
+                count: 1,
+              ),
+            },
+          },
+        ),
+      ],
+    );
+    final projects = FakeProjectsRepository(
+      projects: [project],
+      memberRates: {
+        'u2': {
+          'p1': const ProjectRate(
+            projectId: 'p1',
+            workRateMinor: 6000,
+            standbyRateMinor: 2000,
+          ),
+        },
+      },
+    );
+    await pumpApp(
+      tester,
+      size: const Size(390, 844),
+      otherMembers: [bob],
+      overrides: [
+        entriesRepositoryProvider.overrideWithValue(entries),
+        projectsRepositoryProvider.overrideWithValue(projects),
+      ],
+    );
+    await tester.tap(find.text('Team').first);
+    await tester.pumpAndSettle();
+
+    // Edit the pending rate from the review card: saved approved.
+    final page = find.byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+    );
+    await tester.scrollUntilVisible(
+      find.byIcon(Icons.edit_outlined),
+      200,
+      scrollable: page.first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.edit_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Bob Nowak’s rate'), findsOneWidget);
+    final fields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(fields.at(0), '55');
+    await tester.enterText(fields.at(1), 'x');
+    await tester.tap(find.text('Save and approve'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter an amount like 45 or 45,50'), findsOneWidget);
+    await tester.enterText(fields.at(1), '25,50');
+    await tester.tap(find.text('Save and approve'));
+    await tester.pumpAndSettle();
+    var rate = projects.memberRates['u2']!['p1']!;
+    expect(rate.workRateMinor, 5500);
+    expect(rate.standbyRateMinor, 2550);
+    expect(rate.status, RateStatus.approved);
+    expect(rate.review?.byName, 'Anna Kowalska');
+    expect(find.textContaining('Rates awaiting approval'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // An approved rate can still be changed from the People table.
+    await tester.scrollUntilVisible(
+      find.byIcon(Icons.edit).first,
+      200,
+      scrollable: page.first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.edit).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(fields.at(0), '70');
+    await tester.tap(find.text('Save and approve'));
+    await tester.pumpAndSettle();
+    rate = projects.memberRates['u2']!['p1']!;
+    expect(rate.workRateMinor, 7000);
+    expect(rate.standbyRateMinor, 2550);
+    expect(rate.status, RateStatus.approved);
+  });
+
   testWidgets('admins approve rates and hours, and delete entries', (
     tester,
   ) async {

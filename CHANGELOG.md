@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-01
+
+### Added
+
+- Admins can edit a member's rate in Team: *Edit* next to each rate awaiting approval, or the pencil in the Work/Standby rate cells of the People table. The new rate is saved approved by the admin, and the member's hours that are not approved yet use it.
+
 ## [0.1.4] - 2026-11-25
 
 ### Changed
